@@ -57,57 +57,37 @@ def contigous_regions(condition):
     return this_ar
 
 def filterUsingZori(bout_array, fil_df, lab_str, ref_str, prob_wear, prob_sleep, prob_nwear):
-    o_fdf = fil_df.copy(deep=True)
+    """Split each bout where the median z orientation changes and relabel the pieces.
+
+    A piece that spans two or more windows keeps the "still" label (1); an
+    isolated window is treated as wear (0).
+
+    The smoothed probability columns carry the first-pass probabilities through
+    unchanged.  Earlier versions permuted them at every relabel so that the
+    column matching the new label held the previously dominant probability.
+    Those permutations were mutually inconsistent -- on the bundled example 210
+    of 600 windows ended up with a PREDICTION that was not the argmax of the
+    PROB_*_SMOOTH columns, in both directions -- and nothing in the second pass
+    reads them back, so they only corrupted the reported confidences.
+    """
     fdf = fil_df.copy(deep=True)
-    tmp_fdf = fil_df.copy(deep=True)
+
+    fdf['PROB_WEAR_SMOOTH'] = fil_df[prob_wear]
+    fdf['PROB_SLEEP_SMOOTH'] = fil_df[prob_sleep]
+    fdf['PROB_NWEAR_SMOOTH'] = fil_df[prob_nwear]
 
     for n in range(len(bout_array)):
-        ar_sub = o_fdf[bout_array[n][0]:bout_array[n][1] + 1]
-        ar_sub_pred = ar_sub[lab_str].values[0]
+        ar_sub = fil_df[bout_array[n][0]:bout_array[n][1] + 1]
         ar_sub_start = bout_array[n][0]
         ar_sub_ori = ar_sub[ref_str].values
-        bout_array_sub = contigous_regions_usingOri(ar_sub_ori)
-        bout_array_sub_final = bout_array_sub + ar_sub_start
+        bout_array_sub_final = contigous_regions_usingOri(ar_sub_ori) + ar_sub_start
         for m in range(len(bout_array_sub_final)):
             start = bout_array_sub_final[m][0]
             end = bout_array_sub_final[m][1]
-            if ar_sub_pred == 0:
-                if start == end:
-                    fdf.loc[start, 'PREDICTED_SMOOTH'] = 0
-                    fdf.loc[start, 'PROB_WEAR_SMOOTH'] = tmp_fdf.loc[start][prob_wear]
-                    fdf.loc[start, 'PROB_SLEEP_SMOOTH'] = tmp_fdf.loc[start][prob_sleep]
-                    fdf.loc[start, 'PROB_NWEAR_SMOOTH'] = tmp_fdf.loc[start][prob_nwear]
-                else:
-                    fdf.loc[start:end, 'PREDICTED_SMOOTH'] = 1
-                    fdf.loc[start:end, 'PROB_WEAR_SMOOTH'] = tmp_fdf.loc[start:end][prob_sleep]
-                    fdf.loc[start:end, 'PROB_SLEEP_SMOOTH'] = tmp_fdf.loc[start:end][prob_wear]
-                    fdf.loc[start:end, 'PROB_NWEAR_SMOOTH'] = tmp_fdf.loc[start:end][prob_nwear]
-            elif ar_sub_pred == 1:
-                if start == end:
-                    fdf.loc[start, 'PREDICTED_SMOOTH'] = 0
-                    fdf.loc[start, 'PROB_WEAR_SMOOTH'] = tmp_fdf.loc[start][prob_sleep]
-                    fdf.loc[start, 'PROB_SLEEP_SMOOTH'] = tmp_fdf.loc[start][prob_wear]
-                    fdf.loc[start, 'PROB_NWEAR_SMOOTH'] = tmp_fdf.loc[start][prob_nwear]
-                else:
-                    fdf.loc[start:end, 'PREDICTED_SMOOTH'] = 1
-                    fdf.loc[start:end, 'PROB_WEAR_SMOOTH'] = tmp_fdf.loc[start:end][prob_wear]
-                    fdf.loc[start:end, 'PROB_SLEEP_SMOOTH'] = tmp_fdf.loc[start:end][prob_sleep]
-                    fdf.loc[start:end, 'PROB_NWEAR_SMOOTH'] = tmp_fdf.loc[start:end][prob_nwear]
-            elif ar_sub_pred == 2:
-                if start == end:
-                    fdf.loc[start, 'PREDICTED_SMOOTH'] = 0
-                    fdf.loc[start, 'PROB_WEAR_SMOOTH'] = tmp_fdf.loc[start][prob_nwear]
-                    fdf.loc[start, 'PROB_SLEEP_SMOOTH'] = tmp_fdf.loc[start][prob_sleep]
-                    fdf.loc[start]['PROB_NWEAR_SMOOTH'] = tmp_fdf.loc[start][prob_wear]
-                else:
-                    fdf.loc[start:end, 'PREDICTED_SMOOTH'] = 2
-                    fdf.loc[start:end, 'PROB_WEAR_SMOOTH'] = tmp_fdf.loc[start:end][prob_wear]
-                    fdf.loc[start:end, 'PROB_SLEEP_SMOOTH'] = tmp_fdf.loc[start:end][prob_sleep]
-                    fdf.loc[start:end, 'PROB_NWEAR_SMOOTH'] = tmp_fdf.loc[start:end][prob_nwear]
+            fdf.loc[start:end, 'PREDICTED_SMOOTH'] = 0 if start == end else 1
     return fdf
 
-def lookBeforeAfter(lo_df):
-    global new_lab
+def lookBeforeAfter(lo_df, last_bout_nonwear=True):
     df = lo_df.copy()
     tmp_df = lo_df.copy()
     tmp_ar = tmp_df['PREDICTED_SMOOTH'].values
@@ -124,13 +104,11 @@ def lookBeforeAfter(lo_df):
         lab = tmp_df.loc[start]['PREDICTED_SMOOTH']
         bout_df.loc[bout_ind, 'LABEL'] = lab
         if lab == 1:
-            if (bout_ind == len(bout_df.index) - 1) or (this_size >= 480):
+            if (last_bout_nonwear and bout_ind == len(bout_df.index) - 1) \
+                    or (this_size >= 480):
                 #             if(this_size >= 480):
                 bout_df.loc[bout_ind, 'LABEL'] = 2
                 df.loc[start:end, 'PREDICTED_SMOOTH'] = 2
-                df.loc[start:end, 'PROB_WEAR_SMOOTH'] = tmp_df.loc[start:end]['PROB_WEAR_SMOOTH']
-                df.loc[start:end, 'PROB_SLEEP_SMOOTH'] = tmp_df.loc[start:end]['PROB_NWEAR_SMOOTH']
-                df.loc[start:end, 'PROB_NWEAR_SMOOTH'] = tmp_df.loc[start:end]['PROB_SLEEP_SMOOTH']
 
     # print('Done nonwear first')
 
@@ -190,44 +168,32 @@ def lookBeforeAfter(lo_df):
                         nwear_down_dist = sub_bout_df[sub_bout_df.LABEL == 0]['SIZE'].sum()
 
                 # nonwear vicinity related
-                if nwear_down_dist:
+                if nwear_down_dist is not None:
                     if nwear_down_dist < nwear_min_distance:
                         # print('flip', start, end, nwear_up_dist, nwear_down_dist)
                         bout_df.loc[bout_ind, 'LABEL'] = 2
                         df.loc[start:end, 'PREDICTED_SMOOTH'] = 2
-                        df.loc[start:end, 'PROB_WEAR_SMOOTH'] = tmp_df.loc[start:end]['PROB_WEAR_SMOOTH']
-                        df.loc[start:end, 'PROB_SLEEP_SMOOTH'] = tmp_df.loc[start:end]['PROB_NWEAR_SMOOTH']
-                        df.loc[start:end, 'PROB_NWEAR_SMOOTH'] = tmp_df.loc[start:end]['PROB_SLEEP_SMOOTH']
                         continue
 
-                if nwear_up_dist:
+                if nwear_up_dist is not None:
                     if nwear_up_dist < nwear_min_distance:
                         # print('flip', start, end, nwear_up_dist, nwear_down_dist)
                         bout_df.loc[bout_ind, 'LABEL'] = 2
                         df.loc[start:end, 'PREDICTED_SMOOTH'] = 2
-                        df.loc[start:end, 'PROB_WEAR_SMOOTH'] = tmp_df.loc[start:end]['PROB_WEAR_SMOOTH']
-                        df.loc[start:end, 'PROB_SLEEP_SMOOTH'] = tmp_df.loc[start:end]['PROB_NWEAR_SMOOTH']
-                        df.loc[start:end, 'PROB_NWEAR_SMOOTH'] = tmp_df.loc[start:end]['PROB_SLEEP_SMOOTH']
                         continue
 
                         # sleep vicinity related
-                if (not up_dist) & (not down_dist):
+                if (up_dist is None) and (down_dist is None):
                     # print('flip', start, end, up_dist, down_dist)
                     bout_df.loc[bout_ind, 'LABEL'] = 2
                     df.loc[start:end, 'PREDICTED_SMOOTH'] = 2
-                    df.loc[start:end, 'PROB_WEAR_SMOOTH'] = tmp_df.loc[start:end]['PROB_WEAR_SMOOTH']
-                    df.loc[start:end, 'PROB_SLEEP_SMOOTH'] = tmp_df.loc[start:end]['PROB_NWEAR_SMOOTH']
-                    df.loc[start:end, 'PROB_NWEAR_SMOOTH'] = tmp_df.loc[start:end]['PROB_SLEEP_SMOOTH']
                     continue
 
-                if up_dist and down_dist:
+                if (up_dist is not None) and (down_dist is not None):
                     if (up_dist > min_distance) and (down_dist > min_distance):
                         # print('flip', start, end, up_dist, down_dist)
                         bout_df.loc[bout_ind, 'LABEL'] = 2
                         df.loc[start:end, 'PREDICTED_SMOOTH'] = 2
-                        df.loc[start:end, 'PROB_WEAR_SMOOTH'] = tmp_df.loc[start:end]['PROB_WEAR_SMOOTH']
-                        df.loc[start:end, 'PROB_SLEEP_SMOOTH'] = tmp_df.loc[start:end]['PROB_NWEAR_SMOOTH']
-                        df.loc[start:end, 'PROB_NWEAR_SMOOTH'] = tmp_df.loc[start:end]['PROB_SLEEP_SMOOTH']
                         continue
 
                 # print('untouched', start, end, up_dist, down_dist)
@@ -257,44 +223,32 @@ def lookBeforeAfter(lo_df):
                     sub_bout_df = bout_df.loc[(bout_df.index > bout_ind) & (bout_df.index < down_ind)]
                     down_dist = sub_bout_df[sub_bout_df.LABEL == 0]['SIZE'].sum()
 
-                if (not up_dist) & (not down_dist):
+                if (up_dist is None) and (down_dist is None):
                     # print('flip', start, end, up_dist, down_dist)
                     bout_df.loc[bout_ind, 'LABEL'] = 0
                     df.loc[start:end, 'PREDICTED_SMOOTH'] = 0
-                    df.loc[start:end, 'PROB_WEAR_SMOOTH'] = tmp_df.loc[start:end]['PROB_WEAR_SMOOTH']
-                    df.loc[start:end, 'PROB_SLEEP_SMOOTH'] = tmp_df.loc[start:end]['PROB_NWEAR_SMOOTH']
-                    df.loc[start:end, 'PROB_NWEAR_SMOOTH'] = tmp_df.loc[start:end]['PROB_SLEEP_SMOOTH']
                     continue
-                if not up_dist:
-                    if down_dist:
+                if up_dist is None:
+                    if down_dist is not None:
                         if down_dist > min_distance:
                             # print('flip', start, end, up_dist, down_dist)
                             bout_df.loc[bout_ind, 'LABEL'] = 0
                             df.loc[start:end, 'PREDICTED_SMOOTH'] = 0
-                            df.loc[start:end, 'PROB_WEAR_SMOOTH'] = tmp_df.loc[start:end]['PROB_WEAR_SMOOTH']
-                            df.loc[start:end, 'PROB_SLEEP_SMOOTH'] = tmp_df.loc[start:end]['PROB_NWEAR_SMOOTH']
-                            df.loc[start:end, 'PROB_NWEAR_SMOOTH'] = tmp_df.loc[start:end]['PROB_SLEEP_SMOOTH']
                             continue
 
-                if not down_dist:
-                    if up_dist:
+                if down_dist is None:
+                    if up_dist is not None:
                         if up_dist > min_distance:
                             # print('flip', start, end, up_dist, down_dist)
                             bout_df.loc[bout_ind, 'LABEL'] = 0
                             df.loc[start:end, 'PREDICTED_SMOOTH'] = 0
-                            df.loc[start:end, 'PROB_WEAR_SMOOTH'] = tmp_df.loc[start:end]['PROB_WEAR_SMOOTH']
-                            df.loc[start:end, 'PROB_SLEEP_SMOOTH'] = tmp_df.loc[start:end]['PROB_NWEAR_SMOOTH']
-                            df.loc[start:end, 'PROB_NWEAR_SMOOTH'] = tmp_df.loc[start:end]['PROB_SLEEP_SMOOTH']
                             continue
 
-                if up_dist and down_dist:
+                if (up_dist is not None) and (down_dist is not None):
                     if (up_dist > min_distance) and (down_dist > min_distance):
                         # print('flip', start, end, up_dist, down_dist)
                         bout_df.loc[bout_ind, 'LABEL'] = 0
                         df.loc[start:end, 'PREDICTED_SMOOTH'] = 0
-                        df.loc[start:end, 'PROB_WEAR_SMOOTH'] = tmp_df.loc[start:end]['PROB_WEAR_SMOOTH']
-                        df.loc[start:end, 'PROB_SLEEP_SMOOTH'] = tmp_df.loc[start:end]['PROB_NWEAR_SMOOTH']
-                        df.loc[start:end, 'PROB_NWEAR_SMOOTH'] = tmp_df.loc[start:end]['PROB_SLEEP_SMOOTH']
                         continue
 
                 # print('untouched', start, end, up_dist, down_dist)
@@ -325,44 +279,32 @@ def lookBeforeAfter(lo_df):
                     sub_bout_df = bout_df.loc[(bout_df.index > bout_ind) & (bout_df.index < down_ind)]
                     down_dist = sub_bout_df[sub_bout_df.LABEL == 0]['SIZE'].sum()
 
-                if (not up_dist) & (not down_dist):
+                if (up_dist is None) and (down_dist is None):
                     # print('flip', start, end, up_dist, down_dist)
                     bout_df.loc[bout_ind, 'LABEL'] = 0
                     df.loc[start:end, 'PREDICTED_SMOOTH'] = 0
-                    df.loc[start:end, 'PROB_WEAR_SMOOTH'] = tmp_df.loc[start:end]['PROB_SLEEP_SMOOTH']
-                    df.loc[start:end, 'PROB_SLEEP_SMOOTH'] = tmp_df.loc[start:end]['PROB_WEAR_SMOOTH']
-                    df.loc[start:end, 'PROB_NWEAR_SMOOTH'] = tmp_df.loc[start:end]['PROB_NWEAR_SMOOTH']
                     continue
-                if not up_dist:
-                    if down_dist:
+                if up_dist is None:
+                    if down_dist is not None:
                         if down_dist > min_distance:
                             # print('flip', start, end, up_dist, down_dist)
                             bout_df.loc[bout_ind, 'LABEL'] = 0
                             df.loc[start:end, 'PREDICTED_SMOOTH'] = 0
-                            df.loc[start:end, 'PROB_WEAR_SMOOTH'] = tmp_df.loc[start:end]['PROB_SLEEP_SMOOTH']
-                            df.loc[start:end, 'PROB_SLEEP_SMOOTH'] = tmp_df.loc[start:end]['PROB_WEAR_SMOOTH']
-                            df.loc[start:end, 'PROB_NWEAR_SMOOTH'] = tmp_df.loc[start:end]['PROB_NWEAR_SMOOTH']
                             continue
 
-                if not down_dist:
-                    if up_dist:
+                if down_dist is None:
+                    if up_dist is not None:
                         if up_dist > min_distance:
                             # print('flip', start, end, up_dist, down_dist)
                             bout_df.loc[bout_ind, 'LABEL'] = 0
                             df.loc[start:end, 'PREDICTED_SMOOTH'] = 0
-                            df.loc[start:end, 'PROB_WEAR_SMOOTH'] = tmp_df.loc[start:end]['PROB_SLEEP_SMOOTH']
-                            df.loc[start:end, 'PROB_SLEEP_SMOOTH'] = tmp_df.loc[start:end]['PROB_WEAR_SMOOTH']
-                            df.loc[start:end, 'PROB_NWEAR_SMOOTH'] = tmp_df.loc[start:end]['PROB_NWEAR_SMOOTH']
                             continue
 
-                if up_dist and down_dist:
+                if (up_dist is not None) and (down_dist is not None):
                     if (up_dist > min_distance) or (down_dist > min_distance):
                         # print('flip', start, end, up_dist, down_dist)
                         bout_df.loc[bout_ind, 'LABEL'] = 0
                         df.loc[start:end, 'PREDICTED_SMOOTH'] = 0
-                        df.loc[start:end, 'PROB_WEAR_SMOOTH'] = tmp_df.loc[start:end]['PROB_SLEEP_SMOOTH']
-                        df.loc[start:end, 'PROB_SLEEP_SMOOTH'] = tmp_df.loc[start:end]['PROB_WEAR_SMOOTH']
-                        df.loc[start:end, 'PROB_NWEAR_SMOOTH'] = tmp_df.loc[start:end]['PROB_NWEAR_SMOOTH']
                         continue
 
                 # print('untouched', start, end, up_dist, down_dist)
@@ -383,6 +325,7 @@ def lookBeforeAfter(lo_df):
 
             prev_start = None
             next_start = None
+            new_lab = None
 
             if i != 0:
                 prev_start, prev_end, prev_size = bout_df.loc[i - 1, 'START_IND'], bout_df.loc[i - 1, 'STOP_IND'], \
@@ -394,29 +337,26 @@ def lookBeforeAfter(lo_df):
                                                   bout_df.loc[i + 1, 'SIZE']
                 next_lab = df.loc[next_start]['PREDICTED_SMOOTH']
 
-            if prev_start and next_start:
+            if prev_start is not None and next_start is not None:
                 if prev_size >= next_size:
                     new_lab = prev_lab
                 else:
                     new_lab = next_lab
 
-            elif prev_start:
+            elif prev_start is not None:
                 new_lab = prev_lab
-            elif next_start:
+            elif next_start is not None:
                 new_lab = next_lab
+
+            if new_lab is None:
+                continue
 
             if lab == 2:
                 # print(start,end,lab,new_lab)
                 if new_lab == 0:
                     df.loc[start:end, 'PREDICTED_SMOOTH'] = 0
-                    df.loc[start:end, 'PROB_WEAR_SMOOTH'] = tmp_df.loc[start:end]['PROB_NWEAR_SMOOTH']
-                    df.loc[start:end, 'PROB_SLEEP_SMOOTH'] = tmp_df.loc[start:end]['PROB_SLEEP_SMOOTH']
-                    df.loc[start:end, 'PROB_NWEAR_SMOOTH'] = tmp_df.loc[start:end]['PROB_WEAR_SMOOTH']
                 if new_lab == 1:
                     df.loc[start:end, 'PREDICTED_SMOOTH'] = 1
-                    df.loc[start:end, 'PROB_WEAR_SMOOTH'] = tmp_df.loc[start:end]['PROB_WEAR_SMOOTH']
-                    df.loc[start:end, 'PROB_SLEEP_SMOOTH'] = tmp_df.loc[start:end]['PROB_NWEAR_SMOOTH']
-                    df.loc[start:end, 'PROB_NWEAR_SMOOTH'] = tmp_df.loc[start:end]['PROB_SLEEP_SMOOTH']
 
     # smooth the wear between sleep period
     tmp_ar = df['PREDICTED_SMOOTH'].values
@@ -434,6 +374,7 @@ def lookBeforeAfter(lo_df):
 
             prev_start = None
             next_start = None
+            new_lab = None
 
             if i != 0:
                 prev_start, prev_end, prev_size = bout_df.loc[i - 1, 'START_IND'], bout_df.loc[i - 1, 'STOP_IND'], \
@@ -445,29 +386,26 @@ def lookBeforeAfter(lo_df):
                                                   bout_df.loc[i + 1, 'SIZE']
                 next_lab = df.loc[next_start]['PREDICTED_SMOOTH']
 
-            if prev_start and next_start:
+            if prev_start is not None and next_start is not None:
                 if prev_size >= next_size:
                     new_lab = prev_lab
                 else:
                     new_lab = next_lab
 
-            elif prev_start:
+            elif prev_start is not None:
                 new_lab = prev_lab
-            elif next_start:
+            elif next_start is not None:
                 new_lab = next_lab
+
+            if new_lab is None:
+                continue
 
             if lab == 0:
                 # print(start,end,lab,new_lab)
                 if new_lab == 2:
                     df.loc[start:end, 'PREDICTED_SMOOTH'] = 2
-                    df.loc[start:end, 'PROB_WEAR_SMOOTH'] = tmp_df.loc[start:end]['PROB_NWEAR_SMOOTH']
-                    df.loc[start:end, 'PROB_SLEEP_SMOOTH'] = tmp_df.loc[start:end]['PROB_SLEEP_SMOOTH']
-                    df.loc[start:end, 'PROB_NWEAR_SMOOTH'] = tmp_df.loc[start:end]['PROB_WEAR_SMOOTH']
                 if new_lab == 1:
                     df.loc[start:end, 'PREDICTED_SMOOTH'] = 1
-                    df.loc[start:end, 'PROB_WEAR_SMOOTH'] = tmp_df.loc[start:end]['PROB_SLEEP_SMOOTH']
-                    df.loc[start:end, 'PROB_SLEEP_SMOOTH'] = tmp_df.loc[start:end]['PROB_WEAR_SMOOTH']
-                    df.loc[start:end, 'PROB_NWEAR_SMOOTH'] = tmp_df.loc[start:end]['PROB_NWEAR_SMOOTH']
 
     # smooth the wear between sleep period
     tmp_ar = df['PREDICTED_SMOOTH'].values
@@ -484,6 +422,7 @@ def lookBeforeAfter(lo_df):
 
             prev_start = None
             next_start = None
+            new_lab = None
 
             if i != 0:
                 prev_start, prev_end, prev_size = bout_df.loc[i - 1, 'START_IND'], bout_df.loc[
@@ -497,29 +436,26 @@ def lookBeforeAfter(lo_df):
                                                   bout_df.loc[i + 1, 'SIZE']
                 next_lab = df.loc[next_start]['PREDICTED_SMOOTH']
 
-            if prev_start and next_start:
+            if prev_start is not None and next_start is not None:
                 if prev_size >= next_size:
                     new_lab = prev_lab
                 else:
                     new_lab = next_lab
 
-            elif prev_start:
+            elif prev_start is not None:
                 new_lab = prev_lab
-            elif next_start:
+            elif next_start is not None:
                 new_lab = next_lab
+
+            if new_lab is None:
+                continue
 
             if lab == 1:
                 # print(start, end, lab, new_lab)
                 if new_lab == 0:
                     df.loc[start:end, 'PREDICTED_SMOOTH'] = 0
-                    df.loc[start:end, 'PROB_WEAR_SMOOTH'] = tmp_df.loc[start:end]['PROB_SLEEP_SMOOTH']
-                    df.loc[start:end, 'PROB_SLEEP_SMOOTH'] = tmp_df.loc[start:end]['PROB_WEAR_SMOOTH']
-                    df.loc[start:end, 'PROB_NWEAR_SMOOTH'] = tmp_df.loc[start:end]['PROB_NWEAR_SMOOTH']
                 if new_lab == 2:
-                    df.loc[start:end, 'PREDICTED_SMOOTH'] = 1
-                    df.loc[start:end, 'PROB_WEAR_SMOOTH'] = tmp_df.loc[start:end]['PROB_WEAR_SMOOTH']
-                    df.loc[start:end, 'PROB_SLEEP_SMOOTH'] = tmp_df.loc[start:end]['PROB_NWEAR_SMOOTH']
-                    df.loc[start:end, 'PROB_NWEAR_SMOOTH'] = tmp_df.loc[start:end]['PROB_SLEEP_SMOOTH']
+                    df.loc[start:end, 'PREDICTED_SMOOTH'] = 2
 
     return df
 
@@ -593,8 +529,8 @@ def correctPredictionsSingleDate(folder, dStr, mode):
     if (obout_array.shape[0] == 1) & (oriDF.iloc[0]['PREDICTED'] == 1):
         oriDF['PREDICTED_SMOOTH'] = 2
         oriDF['PROB_WEAR_SMOOTH'] = oriDF[PROB_WEAR]
-        oriDF['PROB_SLEEP_SMOOTH'] = oriDF[PROB_NWEAR]
-        oriDF['PROB_NWEAR_SMOOTH'] = oriDF[PROB_SLEEP]
+        oriDF['PROB_SLEEP_SMOOTH'] = oriDF[PROB_SLEEP]
+        oriDF['PROB_NWEAR_SMOOTH'] = oriDF[PROB_NWEAR]
         # oriDF.to_csv(outPath, index=False, float_format='%.3f')
         # return
 
@@ -625,7 +561,7 @@ def correctPredictionsSingleDate(folder, dStr, mode):
     currDateObj = datetime.datetime.strptime(dStr, "%Y-%m-%d")
     nextDateObj = currDateObj + datetime.timedelta(days=1)
 
-    mask = (oriDF['HEADER_TIME_STAMP'] > currDateObj) & (oriDF['HEADER_TIME_STAMP'] < nextDateObj)
+    mask = (oriDF['HEADER_TIME_STAMP'] >= currDateObj) & (oriDF['HEADER_TIME_STAMP'] < nextDateObj)
 
     if mode == 'Yes':
         final_df = oriDF
