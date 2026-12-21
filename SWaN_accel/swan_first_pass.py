@@ -95,6 +95,20 @@ def resample_to(df, sampling_rate, target_rate=config.samplingRate):
     if sampling_rate == target_rate:
         return df, target_rate
 
+    # resample_poly treats the input as a uniform grid and the timestamps are
+    # regenerated from the first one, so a gap would silently shift everything
+    # after it.  Refuse rather than mislabel.
+    t = df[TIME_COL]
+    if len(t.index) > 1:
+        step = np.diff(t.values).astype('timedelta64[ns]').astype(np.float64) / 1e9
+        expected = 1.0 / float(sampling_rate)
+        if np.nanmax(step) > 2 * expected:
+            raise ValueError(
+                "Cannot resample: the timestamps have a gap of %.3f s, more "
+                "than twice the %.4f s sample period. Resample each "
+                "uninterrupted block separately, or pass resample=False."
+                % (float(np.nanmax(step)), expected))
+
     axes = [c for c in df.columns if c != TIME_COL]
     frac = Fraction(int(target_rate), int(sampling_rate)).limit_denominator()
     X = signal.resample_poly(utils.as_float64(df[axes].values),
