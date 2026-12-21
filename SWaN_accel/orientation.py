@@ -11,6 +11,17 @@ from numpy.linalg import norm
 from SWaN_accel.utils import *
 from math import *
 
+def _ratio_angle(num, den):
+    """degrees(atan(num / den)) without raising on den == 0."""
+    num = float(num)
+    den = float(den)
+    if den == 0.0:
+        if num == 0.0:
+            return np.nan
+        return 90.0 if num > 0 else -90.0
+    return atan(num / den) * (180 / pi)
+
+
 class OrientationFeature:
     def __init__(self, X, subwins=4):
         self._X = X
@@ -34,10 +45,21 @@ class OrientationFeature:
 #                 orientation_xyz = np.rad2deg(orientation_xyz)
             
             gravity = np.median(X, axis=0)
-            theta = atan(gravity[0] / np.sqrt(np.sum(np.square(np.array(gravity[[1,2]])))) ) * (180 / pi)
-            trident = atan(gravity[1] / np.sqrt(np.sum(np.square(np.array(gravity[[0,2]])))) ) * (180 / pi)
-            phi= atan( np.sqrt(np.sum(np.square(np.array(gravity[[0,1]])))) / gravity[2] ) * (180 / pi) 
-            orientation_xyz = np.array([theta,trident,phi])
+            # NOTE: x and y are atan(axis / norm(other two)), which spans
+            # -90..90 continuously.  z inverts the ratio, so it is NOT the
+            # angle between +z and gravity: it jumps from +90 to -90 as
+            # gravity[2] crosses zero, and is undefined when gravity[2] == 0.
+            # On the bundled example, 22 of 599 consecutive windows differ by
+            # more than 90 degrees for that reason.  It is left as-is because
+            # ORI_VAR_SUM is a model input and ORI_Z_MEDIAN drives the
+            # second-pass bout splitting, so the shipped StandardScalar and
+            # classifier depend on these exact values; changing it requires
+            # refitting.  _ratio_angle only removes the divide-by-zero warning,
+            # reproducing float semantics (x/0 -> +-inf -> +-90, 0/0 -> nan).
+            theta = _ratio_angle(gravity[0], np.sqrt(np.sum(np.square(np.array(gravity[[1, 2]])))))
+            trident = _ratio_angle(gravity[1], np.sqrt(np.sum(np.square(np.array(gravity[[0, 2]])))))
+            phi = _ratio_angle(np.sqrt(np.sum(np.square(np.array(gravity[[0, 1]])))), gravity[2])
+            orientation_xyz = np.array([theta, trident, phi])
             
 #             theta = atan(gravity[0] / norm(gravity[1:2]) ) * (180 / pi)
 #             trident = atan(gravity[1] / norm(gravity[[0,2]]) ) * (180 / pi)

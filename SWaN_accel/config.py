@@ -1,5 +1,16 @@
+# length of a classification window, in seconds
 winSize = 30
+
+# sampling rate the model and the StandardScalar were fit at; input at any
+# other rate is resampled to this before features are computed, because the
+# spectral features are not scale-free in the sampling rate
 samplingRate = 80
+
+# smallest fraction of a full window that is still classified.  Short windows
+# change `nperseg` in the spectrogram, and so the frequency grid and the scale
+# of every spectral feature; 0.5 is the long-standing default.
+min_window_fraction = 0.5
+
 scalePath = 'StandardScalar_all_data.sav'
 modelPath = 'LogisticRegression_all_data_F1score_0.70.sav'
 
