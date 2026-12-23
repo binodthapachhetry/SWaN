@@ -10,6 +10,7 @@ from io import StringIO
 from SWaN_accel import config
 from SWaN_accel import utils
 from SWaN_accel import feature_set
+from SWaN_accel import _compat
 pd.options.mode.chained_assignment = None  # default='warn'
 
 # JAR = 'jar/readBinaryFile.jar'
@@ -714,8 +715,8 @@ def get_daywise_prediction_df(inFolder, sampling_rate=80):
     # trainedModel = pickle.load(open(config.modelPath, "rb"))
     # standardScalar = pickle.load(open(config.scalePath, "rb"))
 
-    trainedModel = pickle.load(pkg_resources.open_binary(__package__,config.modelPath))
-    standardScalar = pickle.load(pkg_resources.open_binary(__package__,config.scalePath))
+    trainedModel = _compat.load_model(pkg_resources.open_binary(__package__,config.modelPath))
+    standardScalar = _compat.load_scaler(pkg_resources.open_binary(__package__,config.scalePath))
 
 
     final_day_df = pd.DataFrame()
