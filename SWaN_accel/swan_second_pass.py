@@ -634,7 +634,7 @@ def correctPredictionsSingleDate(folder, dStr, mode):
             ['START_TIME', 'STOP_TIME', 'PREDICTED_SMOOTH', 'PROB_WEAR_SMOOTH', 'PROB_SLEEP_SMOOTH', 'PROB_NWEAR_SMOOTH']]
 
     final_df.rename(columns={'PREDICTED_SMOOTH':'PREDICTION'}, inplace=True)
-    final_df['PREDICTION'].replace({0:'Wear',1:'Sleep',2:'Nonwear'}, inplace=True)
+    final_df['PREDICTION'] = final_df['PREDICTION'].replace({0:'Wear',1:'Sleep',2:'Nonwear'})
 
     print(datetime.datetime.now().strftime("%H:%M:%S") + " Finished performing rule-based filtering.")
 
