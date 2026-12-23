@@ -10,7 +10,7 @@ def active_perc(X, threshold=0.2):
     thres_X = X >= threshold
     active_samples = np.sum(thres_X, axis=0)
     result = vec2rowarr(
-        active_samples / np.float(thres_X.shape[0]))
+        active_samples / float(thres_X.shape[0]))
     result = add_name(result, active_perc.__name__)
     return result
 
@@ -46,9 +46,9 @@ def activation_std(X, threshold=0.2):
     fall_marker_X = np.diff(
         np.append(thres_X, np.zeros([1, X.shape[1]]), axis=0), axis=0) < 0
     rise_X = np.sort(np.multiply(
-        cumsum_X, rise_marker_X, dtype=np.float), axis=0)
+        cumsum_X, rise_marker_X, dtype=float), axis=0)
     fall_X = np.sort(np.multiply(
-        cumsum_X, fall_marker_X, dtype=np.float), axis=0)
+        cumsum_X, fall_marker_X, dtype=float), axis=0)
     activation_dur_X = fall_X - rise_X + 1
     activation_dur_X[activation_dur_X == 1.] = np.nan
     result = np.nanstd(activation_dur_X, axis=0)
